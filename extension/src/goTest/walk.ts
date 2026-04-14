@@ -14,11 +14,14 @@ export enum WalkStop {
 	Directories // Skip remaining directories
 }
 
-// Recursively walk a directory, breadth first.
+// Recursively walk a directory, breadth first. If skip is provided, any URI
+// for which skip returns true is omitted from the walk (the cb is not invoked
+// for it, and directories are not recursed into).
 export async function walk(
 	fs: FileSystem,
 	uri: vscode.Uri,
-	cb: (dir: vscode.Uri, file: string, type: vscode.FileType) => Promise<WalkStop | undefined>
+	cb: (dir: vscode.Uri, file: string, type: vscode.FileType) => Promise<WalkStop | undefined>,
+	skip?: (uri: vscode.Uri) => boolean
 ): Promise<void> {
 	let dirs = [uri];
 
@@ -43,8 +46,13 @@ export async function walk(
 					continue;
 				}
 
+				const childUri = vscode.Uri.joinPath(uri, file);
+				if (skip?.(childUri)) {
+					continue;
+				}
+
 				if (type === vscode.FileType.Directory) {
-					dirs2.push(vscode.Uri.joinPath(uri, file));
+					dirs2.push(childUri);
 				}
 
 				const s = await cb(uri, file, type);

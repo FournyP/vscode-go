@@ -1558,6 +1558,15 @@
           "description": "Open the test output terminal when a test run is started.",
           "scope": "window"
         },
+        "go.testExplorer.excludePatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "markdownDescription": "Glob patterns of directories or files to exclude from Go test discovery in the Test Explorer. Patterns are matched against paths relative to each workspace folder. Example: `[\"**/worktrees/**\", \"**/vendor/**\"]`. This setting only affects test discovery in the Test Explorer; it does not affect `gopls` or `go test` invocations."
+        },
         "go.experiments": {
           "type": "object",
           "default": {

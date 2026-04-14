@@ -470,6 +470,9 @@ Default: `true`
 Enable the Go test explorer
 
 Default: `true`
+### `go.testExplorer.excludePatterns`
+
+Glob patterns of directories or files to exclude from Go test discovery in the Test Explorer. Patterns are matched against paths relative to each workspace folder. Example: `["**/worktrees/**", "**/vendor/**"]`. This setting only affects test discovery in the Test Explorer; it does not affect `gopls` or `go test` invocations.
 ### `go.testExplorer.packageDisplayMode`
 
 Present packages in the test explorer flat or nested.<br/>

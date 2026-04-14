@@ -302,6 +302,9 @@ export class GoTestExplorer {
 	}
 
 	protected async didCreateFile(file: Uri) {
+		if (this.resolver.isUriExcluded(file)) {
+			return;
+		}
 		// Do not use openTextDocument to get the TextDocument for file,
 		// since this sends a didOpen text document notification to gopls,
 		// leading to spurious diagnostics from gopls:
@@ -336,7 +339,10 @@ export class GoTestExplorer {
 	protected async didChangeConfiguration(e: ConfigurationChangeEvent) {
 		let update = false;
 		this.ctrl.items.forEach((item) => {
-			if (e.affectsConfiguration('go.testExplorerPackages', item.uri)) {
+			if (
+				e.affectsConfiguration('go.testExplorerPackages', item.uri) ||
+				e.affectsConfiguration('go.testExplorer.excludePatterns', item.uri)
+			) {
 				dispose(this.resolver, item);
 				update = true;
 			}
@@ -361,6 +367,10 @@ export class GoTestExplorer {
 		// extensions
 		if (doc.uri.scheme !== 'file') {
 			// TODO This breaks virtual/remote workspace support
+			return;
+		}
+
+		if (this.resolver.isUriExcluded(doc.uri)) {
 			return;
 		}
 

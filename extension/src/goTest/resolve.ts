@@ -22,7 +22,17 @@ import { outputChannel } from '../goStatus';
 import { getModFolderPath } from '../goModules';
 import { getCurrentGoPath } from '../util';
 import { getGoConfig } from '../config';
-import { dispose, disposeIfEmpty, FileSystem, GoTest, GoTestKind, findModuleName, isInTest, Workspace } from './utils';
+import {
+	dispose,
+	disposeIfEmpty,
+	FileSystem,
+	GoTest,
+	GoTestKind,
+	findModuleName,
+	isExcluded,
+	isInTest,
+	Workspace
+} from './utils';
 import { walk, WalkStop } from './walk';
 import { importsTestify } from '../testUtils';
 
@@ -83,7 +93,8 @@ export class GoTestResolver {
 
 			// Create entries for all modules and workspaces
 			for (const folder of this.workspace.workspaceFolders || []) {
-				const found = await walkWorkspaces(this.workspace.fs, folder.uri);
+				const skip = this.skipForFolder(folder.uri);
+				const found = await walkWorkspaces(this.workspace.fs, folder.uri, skip);
 				let needWorkspace = false;
 				for (const [uri, isMod] of found.entries()) {
 					if (!isMod) {
@@ -105,11 +116,18 @@ export class GoTestResolver {
 		const { kind } = GoTest.parseId(item.id);
 
 		if (!item.uri) return;
+		const folder = this.findContainingFolder(item.uri);
+		const skip = folder ? this.skipForFolder(folder) : undefined;
 		// The user expanded a module or workspace - find all packages
 		if (kind === 'module' || kind === 'workspace') {
-			await walkPackages(this.workspace.fs, item.uri, async (uri) => {
-				await this.getPackage(uri);
-			});
+			await walkPackages(
+				this.workspace.fs,
+				item.uri,
+				async (uri) => {
+					await this.getPackage(uri);
+				},
+				skip
+			);
 		}
 
 		// The user expanded a module or package - find all files
@@ -119,7 +137,11 @@ export class GoTestResolver {
 					continue;
 				}
 
-				await this.getFile(Uri.joinPath(item.uri, file));
+				const fileUri = Uri.joinPath(item.uri, file);
+				if (skip?.(fileUri)) {
+					continue;
+				}
+				await this.getFile(fileUri);
 			}
 		}
 
@@ -229,6 +251,31 @@ export class GoTestResolver {
 		});
 
 		disposeIfEmpty(this, item);
+	}
+
+	// Returns the workspace folder that contains the given URI, by path
+	// containment.
+	private findContainingFolder(uri: Uri): Uri | undefined {
+		return (this.workspace.workspaceFolders ?? []).find(
+			(f) => uri.path === f.uri.path || uri.path.startsWith(f.uri.path + '/')
+		)?.uri;
+	}
+
+	// Returns a predicate that skips URIs matching the workspace folder's
+	// `go.testExplorer.excludePatterns` setting. Returns undefined when no
+	// patterns are configured (so the walker can avoid the per-entry call).
+	private skipForFolder(folder: Uri): ((uri: Uri) => boolean) | undefined {
+		const patterns = getGoConfig(folder).get<string[]>('testExplorer.excludePatterns') ?? [];
+		if (patterns.length === 0) return undefined;
+		return (uri: Uri) => isExcluded(uri, folder, patterns);
+	}
+
+	// Returns true if the URI is excluded by its workspace folder's
+	// `go.testExplorer.excludePatterns` setting.
+	public isUriExcluded(uri: Uri): boolean {
+		const folder = this.findContainingFolder(uri);
+		if (!folder) return false;
+		return this.skipForFolder(folder)?.(uri) ?? false;
 	}
 
 	public updateGoTestContext() {
@@ -500,36 +547,51 @@ export class GoTestResolver {
 // Walk the workspace, looking for Go modules. Returns a map indicating paths
 // that are modules (value == true) and paths that are not modules but contain
 // Go files (value == false).
-async function walkWorkspaces(fs: FileSystem, uri: Uri): Promise<Map<string, boolean>> {
+async function walkWorkspaces(fs: FileSystem, uri: Uri, skip?: (uri: Uri) => boolean): Promise<Map<string, boolean>> {
 	const found = new Map<string, boolean>();
-	await walk(fs, uri, async (dir, file, type) => {
-		if (type !== FileType.File) {
-			return;
-		}
+	await walk(
+		fs,
+		uri,
+		async (dir, file, type) => {
+			if (type !== FileType.File) {
+				return;
+			}
 
-		if (file === 'go.mod') {
-			// BUG(firelizard18): This does not create a separate entry for
-			// modules within a module. Thus, tests in a module within another
-			// module will appear under the top-level module's tree. This may or
-			// may not be acceptable.
-			found.set(dir.toString(), true);
-			return WalkStop.Current;
-		}
+			if (file === 'go.mod') {
+				// BUG(firelizard18): This does not create a separate entry for
+				// modules within a module. Thus, tests in a module within another
+				// module will appear under the top-level module's tree. This may or
+				// may not be acceptable.
+				found.set(dir.toString(), true);
+				return WalkStop.Current;
+			}
 
-		if (file.endsWith('.go')) {
-			found.set(dir.toString(), false);
-		}
-	});
+			if (file.endsWith('.go')) {
+				found.set(dir.toString(), false);
+			}
+		},
+		skip
+	);
 	return found;
 }
 
 // Walk the workspace, calling the callback for any directory that contains a Go
 // test file.
-async function walkPackages(fs: FileSystem, uri: Uri, cb: (uri: Uri) => Promise<unknown>) {
-	await walk(fs, uri, async (dir, file) => {
-		if (file.endsWith('_test.go')) {
-			await cb(dir);
-			return WalkStop.Files;
-		}
-	});
+async function walkPackages(
+	fs: FileSystem,
+	uri: Uri,
+	cb: (uri: Uri) => Promise<unknown>,
+	skip?: (uri: Uri) => boolean
+) {
+	await walk(
+		fs,
+		uri,
+		async (dir, file) => {
+			if (file.endsWith('_test.go')) {
+				await cb(dir);
+				return WalkStop.Files;
+			}
+		},
+		skip
+	);
 }

@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/).
 
 Added menu in a debugger that will show variable in a new document with respect to special chars like `\r\n\t`
 
+Added the `go.testExplorer.excludePatterns` setting to filter directories and files from Go test discovery in the Test Explorer.
+
 ## v0.53.1 (prerelease)
 
 Date: 2026-01-27

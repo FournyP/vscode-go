@@ -3,6 +3,8 @@
  * Licensed under the MIT License. See LICENSE in the project root for license information.
  *--------------------------------------------------------*/
 import * as vscode from 'vscode';
+import minimatch = require('minimatch');
+import path = require('path');
 import { GoTestResolver } from './resolve';
 
 // GoTestKind indicates the Go construct represented by a test item.
@@ -126,4 +128,11 @@ export function findModuleName(goModContent: string): string {
 		throw new Error('failed to find module name in go.mod');
 	}
 	return match.groups?.name ?? '';
+}
+
+// Returns true if uri matches any of the given glob patterns, evaluated against
+// its path relative to root.
+export function isExcluded(uri: vscode.Uri, root: vscode.Uri, patterns: string[]): boolean {
+	const rel = path.posix.relative(root.path, uri.path);
+	return patterns.some((p) => minimatch(rel, p, { dot: true }));
 }

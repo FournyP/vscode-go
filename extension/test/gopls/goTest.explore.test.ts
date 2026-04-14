@@ -470,5 +470,106 @@ suite('Go Test Explorer', () => {
 				assert.deepStrictEqual(subTest.range, test.range, 'Subtest range should match parent range');
 			});
 		});
+
+		suite('excludePatterns', () => {
+			let resolver: GoTestResolver;
+
+			setup(() => {
+				const { expl } = newExplorer(
+					['/src/proj'],
+					{
+						'/src/proj/go.mod': 'module test',
+						'/src/proj/pkg/foo_test.go': 'package main\nfunc TestFoo(t *testing.T) {}',
+						'/src/proj/pkg/foo_integration_test.go':
+							'package main\nfunc TestFooIntegration(t *testing.T) {}',
+						'/src/proj/internal/secret_test.go': 'package main\nfunc TestSecret(t *testing.T) {}',
+						'/src/proj/worktrees/clone/go.mod': 'module clone',
+						'/src/proj/worktrees/clone/pkg/main_test.go': 'package main\nfunc TestBar(t *testing.T) {}'
+					},
+					GoTestExplorer
+				);
+				resolver = expl.resolver;
+			});
+
+			function stubPatterns(patterns: string[]) {
+				const goConfig = new MockCfg([]);
+				sandbox.stub(config, 'getGoConfig').returns(goConfig);
+				sandbox.stub(goConfig, 'get').withArgs('testExplorer.excludePatterns').returns(patterns);
+			}
+
+			test('empty patterns include all modules', async () => {
+				stubPatterns([]);
+				await forceResolve(resolver);
+
+				assert(resolver.items.get('file:///src/proj?module'), 'Root module should be present');
+				assert(
+					resolver.items.get('file:///src/proj/worktrees/clone?module'),
+					'Worktree module should be present when no patterns are configured'
+				);
+			});
+
+			test('patterns that match nothing exclude nothing', async () => {
+				stubPatterns(['**/nonexistent/**']);
+				await forceResolve(resolver);
+
+				assert(resolver.items.get('file:///src/proj?module'), 'Root module should be present');
+				assert(
+					resolver.items.get('file:///src/proj/worktrees/clone?module'),
+					'Worktree module should still be present'
+				);
+			});
+
+			test('matching directories are excluded', async () => {
+				stubPatterns(['**/worktrees/**']);
+				await forceResolve(resolver);
+
+				assert(resolver.items.get('file:///src/proj?module'), 'Root module should still be present');
+				assert(
+					!resolver.items.get('file:///src/proj/worktrees/clone?module'),
+					'Worktree module should be excluded'
+				);
+			});
+
+			test('matches any pattern in the list', async () => {
+				stubPatterns(['**/never-present/**', '**/worktrees/**']);
+				await forceResolve(resolver);
+
+				assert(resolver.items.get('file:///src/proj?module'), 'Root module should still be present');
+				assert(
+					!resolver.items.get('file:///src/proj/worktrees/clone?module'),
+					'Worktree module should be excluded when any pattern matches'
+				);
+			});
+
+			test('excludes a package within an included module', async () => {
+				stubPatterns(['**/internal/**']);
+				await forceResolve(resolver);
+
+				assert(
+					resolver.find(Uri.parse('file:///src/proj/pkg')).length > 0,
+					'pkg package should still be present'
+				);
+				assert.strictEqual(
+					resolver.find(Uri.parse('file:///src/proj/internal')).length,
+					0,
+					'internal package should be excluded'
+				);
+			});
+
+			test('file-level glob excludes individual test files', async () => {
+				stubPatterns(['**/*_integration_test.go']);
+				await forceResolve(resolver);
+
+				assert(
+					resolver.find(Uri.parse('file:///src/proj/pkg/foo_test.go')).length > 0,
+					'foo_test.go should still be present'
+				);
+				assert.strictEqual(
+					resolver.find(Uri.parse('file:///src/proj/pkg/foo_integration_test.go')).length,
+					0,
+					'foo_integration_test.go should be excluded'
+				);
+			});
+		});
 	});
 });
